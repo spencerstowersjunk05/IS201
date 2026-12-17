@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flappy Bean</title>
+  <style>
+    :root { font-family: Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; overflow: hidden; background: #14213d; color: #fff; }
+    .game-shell { width: min(94vw, 430px); text-align: center; }
+    .page-links { display: flex; flex-wrap: wrap; justify-content: center; gap: .55rem 1rem; margin-bottom: 1.25rem; }
+    .page-links a { color: #dbeafe; font-size: .9rem; font-weight: 700; text-decoration: none; }
+    .page-links a:hover { color: #fff; text-decoration: underline; }
+    h1 { margin: 0 0 0.6rem; font-size: 1.7rem; }
+    .instructions { margin: 0 0 0.8rem; color: #dbeafe; }
+    .score-box {
+      display: inline-flex;
+      gap: 1.25rem;
+      margin-bottom: 0.8rem;
+      padding: 0.55rem 1rem;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      font-weight: 700;
+    }
+    .score-box span { color: #fde68a; }
+    .game-area { position: relative; overflow: hidden; border: 4px solid #f8fafc; border-radius: 14px; box-shadow: 0 16px 34px rgba(0, 0, 0, 0.35); background: #7dd3fc; cursor: pointer; touch-action: manipulation; }
+    canvas { display: block; width: 100%; height: auto; }
+    .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgba(15, 23, 42, 0.35); }
+    .overlay-card { padding: 1.35rem 1.5rem; border-radius: 14px; background: rgba(255, 255, 255, 0.96); color: #1e293b; box-shadow: 0 8px 22px rgba(15, 23, 42, 0.25); }
+    .overlay-card h2 { margin: 0 0 0.45rem; }
+    .overlay-card p { margin: 0 0 1rem; }
+    button { border: 0; border-radius: 999px; padding: 0.7rem 1.25rem; background: #2563eb; color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main class="game-shell">
+    <nav class="page-links" aria-label="Site pages">
+      <a href="index.html">Resume</a>
+      <a href="about.html">About</a>
+      <a href="post.html">Projects</a>
+      <a href="contact.html">Contact</a>
+      <a href="fromstratch.html">Triathlon Page</a>
+    </nav>
+    <h1>Flappy Bean</h1>
+    <p class="instructions">Click, tap, or press Space to flap</p>
+    <div class="score-box" aria-live="polite">
+      Score: <span id="scoreValue">0</span>
+      High Score: <span id="highScoreValue">0</span>
+    </div>
+    <div class="game-area" id="gameArea" aria-label="Flappy Bean game">
+      <canvas id="gameCanvas" width="400" height="600"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="overlay-card">
+          <h2 id="overlayTitle">Flappy Bean</h2>
+          <p id="overlayMessage">Click or press Space to start</p>
+          <button id="startButton" type="button">Start Game</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const gameArea = document.getElementById('gameArea');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayMessage = document.getElementById('overlayMessage');
+    const startButton = document.getElementById('startButton');
+    const scoreValue = document.getElementById('scoreValue');
+    const highScoreValue = document.getElementById('highScoreValue');
+    const groundHeight = 54;
+    const bird = { x: 92, y: 270, radius: 15, velocity: 0 };
+    const settings = { gravity: 0.42, flapStrength: -7.4, pipeWidth: 62, pipeGap: 158, pipeSpeed: 2.45, pipeSpacing: 205 };
+    let pipes = [];
+    let score = 0;
+    let bestScore = Number(localStorage.getItem('skyHopperBest') || 0);
+    let state = 'ready';
+    let lastTime = 0;
+    let groundOffset = 0;
+
+    function updateScoreBox() {
+      scoreValue.textContent = score;
+      highScoreValue.textContent = bestScore;
+    }
+
+    function resetGame() {
+      bird.y = 270;
+      bird.velocity = 0;
+      pipes = [];
+      score = 0;
+      state = 'playing';
+      updateScoreBox();
+      overlay.classList.add('hidden');
+      addPipe(canvas.width + 80);
+      flap();
+    }
+
+    function addPipe(x) {
+      const minimumTop = 65;
+      const maximumTop = canvas.height - groundHeight - settings.pipeGap - 65;
+      const topHeight = minimumTop + Math.random() * (maximumTop - minimumTop);
+      pipes.push({ x, topHeight, scored: false });
+    }
+
+    function flap() {
+      if (state === 'ready' || state === 'gameover') {
+        resetGame();
+        return;
+      }
+      if (state === 'playing') bird.velocity = settings.flapStrength;
+    }
+
+    function endGame() {
+      if (state !== 'playing') return;
+      state = 'gameover';
+      bestScore = Math.max(bestScore, score);
+      localStorage.setItem('skyHopperBest', bestScore);
+      updateScoreBox();
+      overlayTitle.textContent = 'Game Over';
+      overlayMessage.textContent = `Score: ${score} • Best: ${bestScore}`;
+      startButton.textContent = 'Play Again';
+      overlay.classList.remove('hidden');
+    }
+
+    function circleHitsRect(circle, rect) {
+      const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.width));
+      const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.height));
+      const dx = circle.x - closestX;
+      const dy = circle.y - closestY;
+      return dx * dx + dy * dy < circle.radius * circle.radius;
+    }
+
+    function update(delta) {
+      if (state !== 'playing') return;
+      const step = Math.min(delta / 16.67, 2.5);
+      bird.velocity += settings.gravity * step;
+      bird.y += bird.velocity * step;
+      groundOffset = (groundOffset + settings.pipeSpeed * step) % 24;
+      pipes.forEach(pipe => {
+        pipe.x -= settings.pipeSpeed * step;
+        if (!pipe.scored && pipe.x + settings.pipeWidth < bird.x) {
+          pipe.scored = true;
+          score += 1;
+          if (score > bestScore) bestScore = score;
+          updateScoreBox();
+        }
+      });
+      if (pipes.length && pipes[0].x + settings.pipeWidth < -10) pipes.shift();
+      if (!pipes.length || pipes[pipes.length - 1].x < canvas.width - settings.pipeSpacing) addPipe(canvas.width + 20);
+      if (bird.y - bird.radius <= 0 || bird.y + bird.radius >= canvas.height - groundHeight) { endGame(); return; }
+      for (const pipe of pipes) {
+        const topPipe = { x: pipe.x, y: 0, width: settings.pipeWidth, height: pipe.topHeight };
+        const bottomY = pipe.topHeight + settings.pipeGap;
+        const bottomPipe = { x: pipe.x, y: bottomY, width: settings.pipeWidth, height: canvas.height - groundHeight - bottomY };
+        if (circleHitsRect(bird, topPipe) || circleHitsRect(bird, bottomPipe)) { endGame(); break; }
+      }
+    }
+
+    function drawBackground() {
+      const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      sky.addColorStop(0, '#38bdf8'); sky.addColorStop(1, '#bae6fd');
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath(); ctx.arc(75, 115, 27, 0, Math.PI * 2); ctx.arc(105, 112, 36, 0, Math.PI * 2); ctx.arc(140, 120, 24, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#86efac'; ctx.fillRect(0, canvas.height - groundHeight, canvas.width, groundHeight);
+      ctx.fillStyle = '#4ade80';
+      for (let x = -groundOffset; x < canvas.width; x += 24) ctx.fillRect(x, canvas.height - groundHeight, 13, 8);
+    }
+
+    function drawPipe(pipe) {
+      const bottomY = pipe.topHeight + settings.pipeGap;
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(pipe.x, 0, settings.pipeWidth, pipe.topHeight);
+      ctx.fillRect(pipe.x, bottomY, settings.pipeWidth, canvas.height - groundHeight - bottomY);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(pipe.x - 5, pipe.topHeight - 18, settings.pipeWidth + 10, 18);
+      ctx.fillRect(pipe.x - 5, bottomY, settings.pipeWidth + 10, 18);
+    }
+
+    function drawBird() {
+      ctx.save();
+      ctx.translate(bird.x, bird.y);
+      ctx.rotate(Math.max(-0.5, Math.min(1, bird.velocity / 10)));
+
+      // Small wings.
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.ellipse(-14, -2, 10, 6, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(-13, 8, 8, 5, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Simple bean-shaped body.
+      ctx.fillStyle = '#a16207';
+      ctx.beginPath();
+      ctx.moveTo(-10, -14);
+      ctx.bezierCurveTo(-2, -23, 12, -20, 16, -9);
+      ctx.bezierCurveTo(24, 8, 11, 21, -5, 16);
+      ctx.bezierCurveTo(-18, 12, -20, -4, -10, -14);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bean highlight and friendly eyes.
+      ctx.fillStyle = '#d6a756';
+      ctx.beginPath(); ctx.ellipse(2, -9, 8, 5, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.ellipse(2, -4, 4, 5, 0, 0, Math.PI * 2); ctx.ellipse(10, -5, 4, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(3, -4, 1.8, 0, Math.PI * 2); ctx.arc(11, -5, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(7, 3, 4, 0.2, 1.2); ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawScore() {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(15, 23, 42, 0.4)'; ctx.lineWidth = 4; ctx.font = 'bold 42px Arial'; ctx.textAlign = 'center';
+      ctx.strokeText(score, canvas.width / 2, 62); ctx.fillText(score, canvas.width / 2, 62);
+    }
+
+    function draw() { drawBackground(); pipes.forEach(drawPipe); drawBird(); drawScore(); }
+    function gameLoop(timestamp) {
+      const delta = lastTime ? timestamp - lastTime : 16.67;
+      lastTime = timestamp; update(delta); draw(); requestAnimationFrame(gameLoop);
+    }
+
+    gameArea.addEventListener('pointerdown', event => { if (event.target !== startButton) flap(); });
+    startButton.addEventListener('click', resetGame);
+    document.addEventListener('keydown', event => { if (event.code === 'Space') { event.preventDefault(); flap(); } });
+    updateScoreBox();
+    draw(); requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
